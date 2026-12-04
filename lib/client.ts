@@ -26,7 +26,7 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
  */
 export async function ensureLogin(): Promise<void> {
   try {
-    await api("/api/me");
+    await api("/api/session");
     return;
   } catch (e) {
     if (!(e instanceof ApiError) || e.status !== 401) throw e;

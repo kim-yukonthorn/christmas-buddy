@@ -64,29 +64,31 @@ function shuffle<T>(arr: T[]): T[] {
   return a;
 }
 
-/** Missions this player can still be dealt: active, under their cap. */
-async function availableMissions(playerId: string): Promise<Mission[]> {
-  const missions = must(await db().from("missions").select("*").eq("active", true)) as Mission[];
-  const subs = must(
-    await db().from("submissions").select("mission_id").eq("player_id", playerId).eq("revoked", false),
-  ) as { mission_id: number }[];
-  const used = new Map<number, number>();
-  for (const s of subs) used.set(s.mission_id, (used.get(s.mission_id) ?? 0) + 1);
-  return missions.filter((m) => (used.get(m.id) ?? 0) < m.cap);
-}
-
 export type SlotView = { slot: number; mission: (Mission & { done: number }) | null };
+
+/** Active missions, this player's done counts and their slot rows, fetched in parallel. */
+async function slotInputs(playerId: string) {
+  const [missions, subs, rows] = await Promise.all([
+    db().from("missions").select("*").eq("active", true).then(must) as Promise<Mission[]>,
+    db().from("submissions").select("mission_id").eq("player_id", playerId).eq("revoked", false)
+      .then(must) as Promise<{ mission_id: number }[]>,
+    db().from("player_slots").select("slot, mission_id").eq("player_id", playerId)
+      .then(must) as Promise<{ slot: number; mission_id: number | null }[]>,
+  ]);
+  const done = new Map<number, number>();
+  for (const x of subs) done.set(x.mission_id, (done.get(x.mission_id) ?? 0) + 1);
+  // Missions this player can still be dealt: active and under their cap.
+  const avail = missions.filter((m) => (done.get(m.id) ?? 0) < m.cap);
+  return { avail, done, rows };
+}
 
 /**
  * Loads the player's 5 slots, fixing any that are empty, hold a disabled mission,
  * or hold a mission the player has maxed out. Repairs never cost a shuffle.
  */
 export async function ensureSlots(playerId: string): Promise<SlotView[]> {
-  const avail = await availableMissions(playerId);
+  const { avail, done, rows } = await slotInputs(playerId);
   const availById = new Map(avail.map((m) => [m.id, m]));
-  const rows = must(
-    await db().from("player_slots").select("slot, mission_id").eq("player_id", playerId),
-  ) as { slot: number; mission_id: number | null }[];
   const bySlot = new Map(rows.map((r) => [r.slot, r.mission_id]));
 
   const keep = new Map<number, number>();
@@ -105,31 +107,22 @@ export async function ensureSlots(playerId: string): Promise<SlotView[]> {
   }
   if (changes.length) must(await db().from("player_slots").upsert(changes));
 
-  const doneCounts = await doneByMission(playerId);
   const out: SlotView[] = [];
   for (let s = 0; s < SLOT_COUNT; s++) {
     const mid = keep.get(s);
     const m = mid != null ? availById.get(mid)! : null;
-    out.push({ slot: s, mission: m ? { ...m, done: doneCounts.get(m.id) ?? 0 } : null });
+    out.push({ slot: s, mission: m ? { ...m, done: done.get(m.id) ?? 0 } : null });
   }
   return out;
-}
-
-async function doneByMission(playerId: string) {
-  const subs = must(
-    await db().from("submissions").select("mission_id").eq("player_id", playerId).eq("revoked", false),
-  ) as { mission_id: number }[];
-  const m = new Map<number, number>();
-  for (const s of subs) m.set(s.mission_id, (m.get(s.mission_id) ?? 0) + 1);
-  return m;
 }
 
 /** Replace one slot with a random mission not already showing. Returns false if nothing else is available. */
 export async function rerollSlot(playerId: string, slot: number): Promise<boolean> {
   const slots = await ensureSlots(playerId);
   const showing = new Set(slots.map((s) => s.mission?.id).filter((x): x is number => x != null));
-  const avail = (await availableMissions(playerId)).filter((m) => !showing.has(m.id));
-  const next = avail.length ? avail[Math.floor(Math.random() * avail.length)] : null;
+  const { avail } = await slotInputs(playerId);
+  const options = avail.filter((m) => !showing.has(m.id));
+  const next = options.length ? options[Math.floor(Math.random() * options.length)] : null;
   if (!next) return false;
   must(await db().from("player_slots").upsert({ player_id: playerId, slot, mission_id: next.id }));
   return true;
