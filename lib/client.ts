@@ -24,6 +24,33 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
  * Makes sure we have a server session. If the cookie is missing or expired, logs in with LIFF
  * and sends the ID token to the server, which verifies it with LINE.
  */
+async function loadLiff() {
+  const liffId = process.env.NEXT_PUBLIC_LIFF_ID;
+  if (!liffId) throw new Error("ยังไม่ได้ตั้งค่า LIFF ID");
+  const liff = (await import("@line/liff")).default;
+  await liff.init({ liffId });
+  return liff;
+}
+
+/** Sends the LIFF tokens to the server, which verifies them with LINE and sets our session. */
+async function sendTokens(liff: Awaited<ReturnType<typeof loadLiff>>) {
+  const idToken = liff.getIDToken();
+  const accessToken = liff.getAccessToken();
+  if (!idToken && !accessToken) throw new ApiError(401, "no token");
+  await api("/api/auth/line", { method: "POST", json: { idToken, accessToken } });
+}
+
+function relogin(liff: Awaited<ReturnType<typeof loadLiff>>): Promise<never> {
+  sessionStorage.setItem("relogin", "1");
+  liff.logout();
+  liff.login({ redirectUri: window.location.href });
+  return new Promise(() => {}); // page is navigating away
+}
+
+/**
+ * Makes sure we have a server session. If the cookie is missing or expired, logs in with LIFF
+ * and sends the tokens to the server, which verifies them with LINE.
+ */
 export async function ensureLogin(): Promise<void> {
   try {
     await api("/api/session");
@@ -32,46 +59,38 @@ export async function ensureLogin(): Promise<void> {
   } catch (e) {
     if (!(e instanceof ApiError) || e.status !== 401) throw e;
   }
-  const liffId = process.env.NEXT_PUBLIC_LIFF_ID;
-  if (!liffId) throw new Error("ยังไม่ได้ตั้งค่า LIFF ID");
-  const liff = (await import("@line/liff")).default;
-  await liff.init({ liffId });
+  const liff = await loadLiff();
   if (!liff.isLoggedIn()) {
     liff.login({ redirectUri: window.location.href });
-    await new Promise(() => {}); // page is navigating away
+    await new Promise(() => {});
   }
-  const idToken = liff.getIDToken();
   try {
-    if (!idToken) throw new ApiError(401, "no token");
-    await api("/api/auth/line", { method: "POST", json: { idToken } });
+    await sendTokens(liff);
   } catch (e) {
-    // Token expired or revoked: log in again once.
-    if (sessionStorage.getItem("relogin") !== "1") {
-      sessionStorage.setItem("relogin", "1");
-      liff.logout();
-      liff.login({ redirectUri: window.location.href });
-      await new Promise(() => {});
-    }
+    // Tokens expired or revoked: log in again once.
+    if (sessionStorage.getItem("relogin") !== "1") await relogin(liff);
     throw e;
   }
   sessionStorage.removeItem("relogin");
+  sessionStorage.setItem("profileRefreshed", "1");
 }
 
 /**
  * With a valid session we skip LINE login, so the LINE name and picture would never update.
- * Re-verify the ID token once per app open in the background, without blocking the page.
+ * Re-verify once per app open in the background, without blocking the page. If LIFF's cached
+ * tokens have expired inside the LINE app, re-login once (instant there) to get fresh ones.
  */
 function refreshProfileInBackground() {
-  const liffId = process.env.NEXT_PUBLIC_LIFF_ID;
-  if (!liffId || sessionStorage.getItem("profileRefreshed") === "1") return;
+  if (!process.env.NEXT_PUBLIC_LIFF_ID || sessionStorage.getItem("profileRefreshed") === "1") return;
+  sessionStorage.setItem("profileRefreshed", "1");
   (async () => {
-    const liff = (await import("@line/liff")).default;
-    await liff.init({ liffId });
+    const liff = await loadLiff();
     if (!liff.isLoggedIn()) return;
-    const idToken = liff.getIDToken();
-    if (!idToken) return;
-    await api("/api/auth/line", { method: "POST", json: { idToken } });
-    sessionStorage.setItem("profileRefreshed", "1");
+    try {
+      await sendTokens(liff);
+    } catch {
+      if (liff.isInClient() && sessionStorage.getItem("relogin") !== "1") await relogin(liff);
+    }
   })().catch(() => {});
 }
 
