@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api, ensureLogin, fmtTime, resizeImage } from "@/lib/client";
+import { api, ensureLogin, fmtTime, refreshProfile, resizeImage } from "@/lib/client";
 import type { Phase } from "@/lib/types";
 
 type SlotMission = {
@@ -15,7 +15,8 @@ type Me = {
   linePicture?: string | null;
   joinOpen?: boolean;
   removed?: boolean;
-  me: { id: string; name: string; isAdmin: boolean; score: number } | null;
+  me: { id: string; name: string; isAdmin: boolean; score: number; picture: string | null; lineName: string | null } | null;
+  needsProfile?: boolean;
   buddy?: PersonCard | null;
   gift?: { bought: boolean; boughtForOther: string | null };
   slots?: { slot: number; mission: SlotMission | null }[];
@@ -47,6 +48,13 @@ export default function Home() {
     ensureLogin().then(load).catch((e) => setError((e as Error).message));
   }, [load]);
 
+  // No LINE picture stored yet: re-read the profile from LINE once, then reload.
+  const needsProfile = !!data?.needsProfile;
+  useEffect(() => {
+    if (!needsProfile) return;
+    refreshProfile().then((saved) => { if (saved) load(); }).catch(() => {});
+  }, [needsProfile, load]);
+
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
     try {
@@ -70,7 +78,10 @@ export default function Home() {
       {error && <div className="error" onClick={() => setError(null)}>{error}</div>}
 
       <div className="hero">
-        <small>สวัสดี {me.name}</small>
+        <div className="row" style={{ gap: 8 }}>
+          {me.picture && <img className="avatar small" src={me.picture} alt="" />}
+          <small>สวัสดี {me.name}{me.lineName ? ` (${me.lineName})` : ""}</small>
+        </div>
         {phase === "setup" && <h1>รอเริ่มเกม 🎄</h1>}
         {(phase === "playing" || phase === "join_closed") && (
           <Person label="buddy ของคุณคือ" person={data.buddy ?? null} />

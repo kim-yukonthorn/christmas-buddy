@@ -54,7 +54,6 @@ function relogin(liff: Awaited<ReturnType<typeof loadLiff>>): Promise<never> {
 export async function ensureLogin(): Promise<void> {
   try {
     await api("/api/session");
-    refreshProfileInBackground();
     return;
   } catch (e) {
     if (!(e instanceof ApiError) || e.status !== 401) throw e;
@@ -76,22 +75,26 @@ export async function ensureLogin(): Promise<void> {
 }
 
 /**
- * With a valid session we skip LINE login, so the LINE name and picture would never update.
- * Re-verify once per app open in the background, without blocking the page. If LIFF's cached
- * tokens have expired inside the LINE app, re-login once (instant there) to get fresh ones.
+ * Called when the server says it has no LINE picture for this player (a valid session cookie
+ * skips LINE login, so the profile is never re-read otherwise). Sends fresh LIFF tokens; if
+ * LIFF is not logged in or its tokens are stale, re-login once. Returns true if it saved.
  */
-function refreshProfileInBackground() {
-  if (!process.env.NEXT_PUBLIC_LIFF_ID || sessionStorage.getItem("profileRefreshed") === "1") return;
-  sessionStorage.setItem("profileRefreshed", "1");
-  (async () => {
-    const liff = await loadLiff();
-    if (!liff.isLoggedIn()) return;
-    try {
-      await sendTokens(liff);
-    } catch {
-      if (liff.isInClient() && sessionStorage.getItem("relogin") !== "1") await relogin(liff);
-    }
-  })().catch(() => {});
+export async function refreshProfile(): Promise<boolean> {
+  if (!process.env.NEXT_PUBLIC_LIFF_ID) return false;
+  const liff = await loadLiff();
+  const triedLogin = sessionStorage.getItem("relogin") === "1";
+  if (!liff.isLoggedIn()) {
+    if (!triedLogin) await relogin(liff);
+    return false;
+  }
+  try {
+    await sendTokens(liff);
+    sessionStorage.removeItem("relogin");
+    return true;
+  } catch {
+    if (!triedLogin) await relogin(liff);
+    return false;
+  }
 }
 
 /** Shrinks a photo on the phone before upload (max 1280px, JPEG). */

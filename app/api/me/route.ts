@@ -47,8 +47,17 @@ export async function GET() {
     ]);
 
     const score = mine.filter((s) => !s.revoked).reduce((a, s) => a + s.points, 0);
-    const me = { id: player.id, name: player.name, isAdmin: player.is_admin, score };
-    if (phase === "setup") return { phase, me };
+    const me = {
+      id: player.id,
+      name: player.name,
+      isAdmin: player.is_admin,
+      score,
+      picture: player.line_picture_url ?? null,
+      lineName: player.line_display_name,
+    };
+    // The client re-reads the LINE profile when we have no picture stored yet.
+    const needsProfile = !player.line_picture_url;
+    if (phase === "setup") return { phase, me, needsProfile };
 
     const nameOf = new Map(players.map((p) => [p.id, p.name]));
     const card = (id: string | null) => {
@@ -63,6 +72,7 @@ export async function GET() {
     return {
       phase,
       me,
+      needsProfile,
       buddy: card(buddyId),
       gift: {
         bought: !!player.gift_bought_for && player.gift_bought_for === buddyId,
