@@ -55,6 +55,7 @@ export async function GET(req: Request) {
         active: p.active,
         bound: !!p.line_user_id,
         lineName: p.line_display_name,
+        picture: p.line_picture_url ?? null,
         score: score.get(p.id) ?? 0,
         // Whether they have bought a gift for their CURRENT buddy. Never says who that is.
         giftForCurrent: !!p.gift_bought_for && p.gift_bought_for === receiverOf.get(p.id),

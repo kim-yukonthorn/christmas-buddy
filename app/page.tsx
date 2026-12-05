@@ -8,12 +8,15 @@ type SlotMission = {
   id: number; title: string; kind: string; points: number; cap: number;
   photo_required: boolean; photo_hint: string | null; done: number;
 };
+type PersonCard = { id: string; name: string; lineName: string | null; picture: string | null };
 type Me = {
   phase: Phase;
   lineName?: string;
+  linePicture?: string | null;
+  joinOpen?: boolean;
+  removed?: boolean;
   me: { id: string; name: string; isAdmin: boolean; score: number } | null;
-  freeNames?: { id: string; name: string }[];
-  buddy?: { id: string; name: string } | null;
+  buddy?: PersonCard | null;
   gift?: { bought: boolean; boughtForOther: string | null };
   slots?: { slot: number; mission: SlotMission | null }[];
   shufflesLeft?: number;
@@ -21,7 +24,7 @@ type Me = {
     id: number; title: string; points: number; note: string; revoked: boolean;
     createdAt: string; to: string | null; photoUrl: string | null;
   }[];
-  budder?: string | null;
+  budder?: PersonCard | null;
   received?: { from: string; title: string; note: string; photoUrl: string | null; createdAt: string }[];
 };
 
@@ -59,7 +62,7 @@ export default function Home() {
   if (error && !data) return <div className="wrap"><div className="error">{error}</div></div>;
   if (!data) return <div className="wrap center" style={{ paddingTop: 80 }}><div className="big-emoji">🎄</div>กำลังโหลด…</div>;
 
-  if (!data.me) return <PickName data={data} onDone={load} />;
+  if (!data.me) return <Join data={data} onDone={load} />;
 
   const { me, phase } = data;
   return (
@@ -70,16 +73,10 @@ export default function Home() {
         <small>สวัสดี {me.name}</small>
         {phase === "setup" && <h1>รอเริ่มเกม 🎄</h1>}
         {(phase === "playing" || phase === "join_closed") && (
-          <>
-            <small style={{ marginTop: 10 }}>buddy ของคุณคือ</small>
-            <h1>{data.buddy?.name ?? "ยังไม่มี"}</h1>
-          </>
+          <Person label="buddy ของคุณคือ" person={data.buddy ?? null} />
         )}
         {(phase === "reveal" || phase === "event") && (
-          <>
-            <small style={{ marginTop: 10 }}>budder ของคุณคือ</small>
-            <h1>{data.budder ?? "?"} 🎁</h1>
-          </>
+          <Person label="budder ของคุณคือ 🎁" person={data.budder ?? null} />
         )}
         {phase !== "setup" && (
           <div className="score"><small>คะแนนของคุณ</small><b>{me.score}</b></div>
@@ -187,21 +184,36 @@ export default function Home() {
   );
 }
 
-function PickName({ data, onDone }: { data: Me; onDone: () => Promise<void> }) {
-  const [picked, setPicked] = useState<{ id: string; name: string } | null>(null);
+function Person({ label, person }: { label: string; person: PersonCard | null }) {
+  return (
+    <div className="person">
+      {person?.picture
+        ? <img className="avatar" src={person.picture} alt="" />
+        : <div className="avatar placeholder">🎄</div>}
+      <div style={{ minWidth: 0 }}>
+        <small>{label}</small>
+        <h1>{person?.name ?? "ยังไม่มี"}</h1>
+        {person?.lineName && <small>LINE: {person.lineName}</small>}
+      </div>
+    </div>
+  );
+}
+
+function Join({ data, onDone }: { data: Me; onDone: () => Promise<void> }) {
+  const [nickname, setNickname] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const clean = nickname.replace(/\s+/g, "");
+  const valid = /^[\u0E00-\u0E7F]{1,20}$/.test(clean);
 
-  async function confirm() {
-    if (!picked) return;
+  async function join() {
     setBusy(true);
+    setError(null);
     try {
-      await api("/api/bind", { method: "POST", json: { playerId: picked.id } });
+      await api("/api/register", { method: "POST", json: { nickname: clean } });
       await onDone();
     } catch (e) {
       setError((e as Error).message);
-      setPicked(null);
-      await onDone();
     } finally {
       setBusy(false);
     }
@@ -210,24 +222,28 @@ function PickName({ data, onDone }: { data: Me; onDone: () => Promise<void> }) {
   return (
     <div className="wrap">
       <div className="hero">
-        <small>ยินดีต้อนรับ {data.lineName}</small>
-        <h1>คุณคือใคร? 🎄</h1>
-      </div>
-      {error && <div className="error">{error}</div>}
-      <p className="meta">เลือกชื่อของคุณ เลือกได้ครั้งเดียว ถ้าเลือกผิดให้บอกแอดมิน</p>
-      {!data.freeNames?.length && <div className="card meta">ยังไม่มีรายชื่อให้เลือก ติดต่อแอดมิน</div>}
-      <div className="names">
-        {data.freeNames?.map((n) => (
-          <button key={n.id} className={picked?.id === n.id ? "on" : ""} onClick={() => setPicked(n)}>{n.name}</button>
-        ))}
-      </div>
-      {picked && (
-        <div className="card" style={{ marginTop: 16 }}>
-          <p style={{ marginTop: 0 }}>ยืนยันว่าคุณคือ <b>{picked.name}</b>?</p>
-          <div className="row">
-            <button disabled={busy} onClick={confirm}>ใช่ ฉันคือ {picked.name}</button>
-            <button className="ghost" onClick={() => setPicked(null)}>ยกเลิก</button>
+        <div className="person">
+          {data.linePicture
+            ? <img className="avatar" src={data.linePicture} alt="" />
+            : <div className="avatar placeholder">🎄</div>}
+          <div>
+            <small>สวัสดี {data.lineName}</small>
+            <h1>เข้าร่วมเกม Buddy</h1>
           </div>
+        </div>
+      </div>
+      {data.removed ? (
+        <div className="card meta">บัญชีนี้ถูกนำออกจากเกมแล้ว ติดต่อแอดมิน</div>
+      ) : !data.joinOpen ? (
+        <div className="card meta">ปิดรับคนเพิ่มแล้ว ติดต่อแอดมิน</div>
+      ) : (
+        <div className="card">
+          {error && <div className="error">{error}</div>}
+          <label style={{ marginTop: 0 }}>ชื่อเล่นของคุณ (ภาษาไทยเท่านั้น)</label>
+          <input value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="เช่น ต้นข้าว" maxLength={20} />
+          {nickname && !valid && <div className="meta" style={{ color: "var(--red)", marginTop: 4 }}>พิมพ์เป็นภาษาไทยเท่านั้น ไม่มีเว้นวรรค</div>}
+          <p className="meta">ชื่อนี้จะโชว์ให้ budder ของคุณเห็น ตั้งแล้วเปลี่ยนเองไม่ได้ ถ้าพิมพ์ผิดให้บอกแอดมิน</p>
+          <button disabled={!valid || busy} onClick={join}>{busy ? "กำลังเข้าเกม…" : "เข้าเกม"}</button>
         </div>
       )}
     </div>

@@ -6,6 +6,7 @@ import { PHASES, type Phase } from "@/lib/types";
 
 type AdminPlayer = {
   id: string; name: string; isAdmin: boolean; active: boolean; bound: boolean; lineName: string | null;
+  picture: string | null;
   score: number; giftForCurrent: boolean; giftForOld: boolean;
 };
 type AdminMission = {
@@ -116,7 +117,7 @@ function Overview({ state, busy, act }: { state: State; busy: boolean; act: Act 
       {state.phase === "setup" && (
         <div className="card">
           <h3>สุ่มวง</h3>
-          <p className="meta">สุ่มได้หลายครั้งจนกว่าจะกดเริ่มเกม ตอนเริ่มเกมวงจะล็อค กด "เปิดดูคู่ buddy" ด้านบนถ้าอยากดูวง</p>
+          <p className="meta">ไม่ต้องกดก็ได้ ตอนกดเริ่มเกมระบบสุ่มวงจากทุกคนที่เข้าแล้วให้เอง ปุ่มนี้ไว้ดูตัวอย่างก่อน (กด "เปิดดูคู่ buddy" ด้านบน) ถ้ามีคนเข้าเพิ่มหลังสุ่ม ตัวอย่างจะถูกล้าง</p>
           <button disabled={busy} onClick={() => act({ action: "shuffleRing" })}>
             {state.ringReady ? "สุ่มวงใหม่" : "สุ่มวง"}
           </button>
@@ -144,21 +145,9 @@ function Overview({ state, busy, act }: { state: State; busy: boolean; act: Act 
 }
 
 function Players({ state, busy, act }: { state: State; busy: boolean; act: Act }) {
-  const [names, setNames] = useState("");
   return (
     <>
-      {state.phase === "setup" && (
-        <div className="card">
-          <h3>เพิ่มรายชื่อ</h3>
-          <textarea placeholder="หนึ่งชื่อต่อบรรทัด" value={names} onChange={(e) => setNames(e.target.value)} />
-          <div className="row" style={{ marginTop: 8 }}>
-            <button disabled={busy || !names.trim()} onClick={async () => { await act({ action: "addPlayers", names }); setNames(""); }}>
-              เพิ่ม
-            </button>
-            <span className="meta">เพิ่มหรือลบชื่อแล้ว ต้องกดสุ่มวงใหม่</span>
-          </div>
-        </div>
-      )}
+      <p className="meta">ผู้เล่นตั้งชื่อเล่นเองตอนเปิดแอปครั้งแรก ถ้าเกมเริ่มแล้ว ระบบแทรกเข้าวงให้อัตโนมัติ (เลือกคนที่ยังไม่ซื้อของขวัญก่อน แล้วคนที่คะแนนน้อยสุด)</p>
       <div className="card table-wrap">
         <table>
           <thead>
@@ -167,7 +156,9 @@ function Players({ state, busy, act }: { state: State; busy: boolean; act: Act }
           <tbody>
             {state.players.map((p) => (
               <tr key={p.id} className={p.active ? "" : "revoked"}>
-                <td>{p.name}</td>
+                <td style={{ whiteSpace: "nowrap" }}>
+                  {p.picture && <img className="avatar small" src={p.picture} alt="" />}{p.name}
+                </td>
                 <td>{p.bound ? <span className="meta">{p.lineName || "ผูกแล้ว"}</span> : <span className="tag gray">ยังไม่ผูก</span>}</td>
                 <td>
                   {p.giftForCurrent ? <span className="tag">ซื้อแล้ว</span>
@@ -184,12 +175,6 @@ function Players({ state, busy, act }: { state: State; busy: boolean; act: Act }
                     const name = window.prompt("แก้ชื่อ", p.name);
                     if (name && name !== p.name) act({ action: "renamePlayer", id: p.id, name });
                   }}>แก้ชื่อ</button>
-                  {p.bound && (
-                    <button className="ghost small" disabled={busy}
-                      onClick={() => act({ action: "unbind", id: p.id }, `ปลดการผูก LINE ของ ${p.name}? เขาจะต้องเลือกชื่อใหม่`)}>
-                      ปลด LINE
-                    </button>
-                  )}
                   {state.phase === "setup" && (
                     <button className="ghost small" disabled={busy}
                       onClick={() => act({ action: "deletePlayer", id: p.id }, `ลบ ${p.name} ออกจากรายชื่อ?`)}>ลบ</button>

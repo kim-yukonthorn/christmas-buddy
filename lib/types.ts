@@ -15,6 +15,7 @@ export type Player = {
   active: boolean;
   line_user_id: string | null;
   line_display_name: string | null;
+  line_picture_url: string | null;
   gift_bought_for: string | null;
   gift_bought_at: string | null;
 };

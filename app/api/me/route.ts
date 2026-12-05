@@ -11,13 +11,17 @@ export const dynamic = "force-dynamic";
 // round trip to Supabase costs time; keep it that way when adding fields.
 export async function GET() {
   return handle(async () => {
-    const [{ player, displayName }, phase] = await Promise.all([currentPlayer(), getPhase()]);
+    const [{ player, displayName, pictureUrl }, phase] = await Promise.all([currentPlayer(), getPhase()]);
 
     if (!player || !player.active) {
-      const free = must(
-        await db().from("players").select("id, name").is("line_user_id", null).eq("active", true).order("name"),
-      ) as { id: string; name: string }[];
-      return { phase, lineName: displayName, me: null, freeNames: free };
+      return {
+        phase,
+        lineName: displayName,
+        linePicture: pictureUrl,
+        me: null,
+        removed: !!player && !player.active,
+        joinOpen: phase === "setup" || phase === "playing",
+      };
     }
 
     const playing = isPlayingPhase(phase);
@@ -28,7 +32,8 @@ export async function GET() {
       db().from("submissions").select("*").eq("player_id", player.id).order("created_at", { ascending: false })
         .then(must) as Promise<Submission[]>,
       phase === "setup" ? Promise.resolve([]) :
-        db().from("players").select("id, name").then(must) as Promise<Pick<Player, "id" | "name">[]>,
+        // select("*") so this keeps working if the line_picture_url migration hasn't run yet.
+        db().from("players").select("*").then(must) as Promise<Player[]>,
       phase === "setup" ? Promise.resolve([]) :
         db().from("ring_links").select("giver_id, receiver_id").is("ended_at", null)
           .or(`giver_id.eq.${player.id},receiver_id.eq.${player.id}`)
@@ -46,6 +51,10 @@ export async function GET() {
     if (phase === "setup") return { phase, me };
 
     const nameOf = new Map(players.map((p) => [p.id, p.name]));
+    const card = (id: string | null) => {
+      const p = id ? players.find((x) => x.id === id) : null;
+      return p ? { id: p.id, name: p.name, lineName: p.line_display_name, picture: p.line_picture_url ?? null } : null;
+    };
     const buddyId = links.find((l) => l.giver_id === player.id)?.receiver_id ?? null;
     const budderId = links.find((l) => l.receiver_id === player.id)?.giver_id ?? null;
     const urls = await signedPhotoUrls([...mine, ...(received ?? [])].map((s) => s.photo_path));
@@ -54,7 +63,7 @@ export async function GET() {
     return {
       phase,
       me,
-      buddy: buddyId ? { id: buddyId, name: nameOf.get(buddyId) ?? "?" } : null,
+      buddy: card(buddyId),
       gift: {
         bought: !!player.gift_bought_for && player.gift_bought_for === buddyId,
         boughtForOther: player.gift_bought_for && player.gift_bought_for !== buddyId
@@ -72,7 +81,7 @@ export async function GET() {
         to: s.receiver_id ? nameOf.get(s.receiver_id) ?? null : null,
         photoUrl: photo(s.photo_path),
       })),
-      budder: revealed && budderId ? nameOf.get(budderId) ?? null : null,
+      budder: revealed ? card(budderId) : null,
       received: (received ?? []).map((s) => ({
         from: nameOf.get(s.player_id) ?? "?",
         title: s.mission_title,

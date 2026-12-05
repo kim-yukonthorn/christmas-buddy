@@ -123,3 +123,10 @@ td.num, th.num { text-align: right; }
 .phase-steps { display: flex; gap: 6px; flex-wrap: wrap; }
 .phase-steps button { background: #fff; color: var(--ink); border: 1px solid var(--line); }
 .phase-steps button.on { background: var(--red); border-color: var(--red); color: #fff; }
+
+.person { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+.person h1 { margin: 2px 0; }
+.avatar { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; flex: none; border: 3px solid rgba(255,255,255,0.7); background: #fff; }
+.avatar.placeholder { display: flex; align-items: center; justify-content: center; font-size: 30px; }
+.avatar.small { width: 28px; height: 28px; border-width: 1px; border-color: var(--line); vertical-align: middle; margin-right: 6px; }
+.hero .person { padding-right: 84px; }

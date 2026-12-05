@@ -26,7 +26,9 @@ export function isPlayingPhase(p: Phase) {
   return p === "playing" || p === "join_closed";
 }
 
-export async function currentPlayer(): Promise<{ lineUserId: string; displayName: string; player: Player | null }> {
+export async function currentPlayer(): Promise<{
+  lineUserId: string; displayName: string; pictureUrl: string | null; player: Player | null;
+}> {
   const s = await getSession();
   if (!s) throw new HttpError(401, "ยังไม่ได้เข้าสู่ระบบ");
   const player = must(
@@ -170,4 +172,75 @@ export async function handle(fn: () => Promise<unknown>): Promise<Response> {
     console.error(e);
     return Response.json({ error: "เกิดข้อผิดพลาด ลองใหม่อีกครั้ง" }, { status: 500 });
   }
+}
+
+/** True when the current ring is one cycle covering exactly the active players who joined via LINE. */
+export async function ringIsValid(): Promise<boolean> {
+  const [players, links] = await Promise.all([
+    db().from("players").select("id").eq("active", true).not("line_user_id", "is", null)
+      .then(must) as Promise<{ id: string }[]>,
+    db().from("ring_links").select("giver_id, receiver_id").is("ended_at", null)
+      .then(must) as Promise<{ giver_id: string; receiver_id: string }[]>,
+  ]);
+  const ids = new Set(players.map((p) => p.id));
+  if (players.length < 2 || links.length !== players.length) return false;
+  if (links.some((l) => !ids.has(l.giver_id) || !ids.has(l.receiver_id))) return false;
+  const next = new Map(links.map((l) => [l.giver_id, l.receiver_id]));
+  const seen = new Set<string>();
+  let cur = links[0].giver_id;
+  while (!seen.has(cur)) { seen.add(cur); cur = next.get(cur)!; }
+  return seen.size === players.length;
+}
+
+/** Draws a fresh single ring over all active players (setup phase only). */
+export async function generateRing(): Promise<void> {
+  // Only people who actually joined through LINE. Names typed in by an admin but never claimed are left out.
+  const players = must(
+    await db().from("players").select("id").eq("active", true).not("line_user_id", "is", null),
+  ) as { id: string }[];
+  if (players.length < 2) throw new HttpError(409, "ต้องมีผู้เล่นอย่างน้อย 2 คน");
+  const order = shuffle(players.map((p) => p.id));
+  must(await db().from("ring_links").delete().is("ended_at", null));
+  must(await db().from("ring_links").insert(
+    order.map((id, i) => ({ giver_id: id, receiver_id: order[(i + 1) % order.length] })),
+  ));
+}
+
+/**
+ * Late join: splits one link A→B into A→new→B. A is chosen among players who have not
+ * bought a gift for their current buddy (so nobody's gift is wasted), then lowest score,
+ * random among ties. A keeps their points and sees the newcomer as their buddy.
+ */
+export async function insertIntoRing(newId: string): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const [links, players, subs] = await Promise.all([
+      db().from("ring_links").select("id, giver_id, receiver_id").is("ended_at", null)
+        .then(must) as Promise<{ id: number; giver_id: string; receiver_id: string }[]>,
+      db().from("players").select("id, gift_bought_for").eq("active", true)
+        .then(must) as Promise<{ id: string; gift_bought_for: string | null }[]>,
+      db().from("submissions").select("player_id, points").eq("revoked", false)
+        .then(must) as Promise<{ player_id: string; points: number }[]>,
+    ]);
+    if (!links.length) return; // no ring yet (setup); the ring is drawn at game start
+    const score = new Map<string, number>();
+    for (const s of subs) score.set(s.player_id, (score.get(s.player_id) ?? 0) + s.points);
+    const giftFor = new Map(players.map((p) => [p.id, p.gift_bought_for]));
+    const candidates = shuffle(links.filter((l) => l.giver_id !== newId)).sort((a, b) => {
+      const ga = giftFor.get(a.giver_id) === a.receiver_id ? 1 : 0;
+      const gb = giftFor.get(b.giver_id) === b.receiver_id ? 1 : 0;
+      if (ga !== gb) return ga - gb;
+      return (score.get(a.giver_id) ?? 0) - (score.get(b.giver_id) ?? 0);
+    });
+    const pick = candidates[0];
+    if (!pick) return;
+    const ended = must(await db().from("ring_links").update({ ended_at: new Date().toISOString() })
+      .eq("id", pick.id).is("ended_at", null).select("id")) as { id: number }[];
+    if (!ended.length) continue; // someone else joined at the same moment; pick again
+    must(await db().from("ring_links").insert([
+      { giver_id: pick.giver_id, receiver_id: newId },
+      { giver_id: newId, receiver_id: pick.receiver_id },
+    ]));
+    return;
+  }
+  throw new HttpError(409, "มีคนเข้าพร้อมกันหลายคน ลองใหม่อีกครั้ง");
 }

@@ -10,12 +10,16 @@ create table if not exists players (
   active boolean not null default true,
   line_user_id text unique,
   line_display_name text,
+  line_picture_url text,
   bound_at timestamptz,
   gift_bought_for uuid references players(id),
   gift_bought_at timestamptz,
   removed_at timestamptz,
   created_at timestamptz not null default now()
 );
+
+-- Added 5 Dec: LINE profile picture shown on the buddy card.
+alter table players add column if not exists line_picture_url text;
 
 create table if not exists game_state (
   id int primary key default 1 check (id = 1),

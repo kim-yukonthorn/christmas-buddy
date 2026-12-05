@@ -7,7 +7,7 @@ export async function GET(req: Request) {
   const res = await handle(async () => {
     const id = new URL(req.url).searchParams.get("id");
     if (!id) throw new HttpError(400, "id required");
-    await setSession({ lineUserId: `dev-${id}`, displayName: id });
+    await setSession({ lineUserId: `dev-${id}`, displayName: id, pictureUrl: null });
   });
   if (!res.ok) return res;
   return Response.redirect(new URL("/", req.url), 302);

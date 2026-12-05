@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 const COOKIE = "buddy_session";
 const MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
-export type Session = { lineUserId: string; displayName: string };
+export type Session = { lineUserId: string; displayName: string; pictureUrl: string | null };
 
 function secret() {
   const s = process.env.SESSION_SECRET;
@@ -14,7 +14,7 @@ function secret() {
 }
 
 export async function setSession(s: Session) {
-  const token = await new SignJWT({ name: s.displayName })
+  const token = await new SignJWT({ name: s.displayName, pic: s.pictureUrl })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(s.lineUserId)
     .setIssuedAt()
@@ -37,7 +37,11 @@ export async function getSession(): Promise<Session | null> {
   try {
     const { payload } = await jwtVerify(token, secret());
     if (!payload.sub) return null;
-    return { lineUserId: payload.sub, displayName: String(payload.name ?? "") };
+    return {
+      lineUserId: payload.sub,
+      displayName: String(payload.name ?? ""),
+      pictureUrl: typeof payload.pic === "string" ? payload.pic : null,
+    };
   } catch {
     return null;
   }
