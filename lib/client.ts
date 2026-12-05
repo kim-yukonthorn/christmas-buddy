@@ -27,6 +27,7 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
 export async function ensureLogin(): Promise<void> {
   try {
     await api("/api/session");
+    refreshProfileInBackground();
     return;
   } catch (e) {
     if (!(e instanceof ApiError) || e.status !== 401) throw e;
@@ -54,6 +55,24 @@ export async function ensureLogin(): Promise<void> {
     throw e;
   }
   sessionStorage.removeItem("relogin");
+}
+
+/**
+ * With a valid session we skip LINE login, so the LINE name and picture would never update.
+ * Re-verify the ID token once per app open in the background, without blocking the page.
+ */
+function refreshProfileInBackground() {
+  const liffId = process.env.NEXT_PUBLIC_LIFF_ID;
+  if (!liffId || sessionStorage.getItem("profileRefreshed") === "1") return;
+  (async () => {
+    const liff = (await import("@line/liff")).default;
+    await liff.init({ liffId });
+    if (!liff.isLoggedIn()) return;
+    const idToken = liff.getIDToken();
+    if (!idToken) return;
+    await api("/api/auth/line", { method: "POST", json: { idToken } });
+    sessionStorage.setItem("profileRefreshed", "1");
+  })().catch(() => {});
 }
 
 /** Shrinks a photo on the phone before upload (max 1280px, JPEG). */
