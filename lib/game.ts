@@ -4,7 +4,7 @@ import { getSession } from "./session";
 import type { Mission, Phase, Player, Submission } from "./types";
 
 export const SLOT_COUNT = 5;
-export const SHUFFLES_PER_DAY = 5;
+export const SHUFFLES_PER_DAY = 15;
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) {
