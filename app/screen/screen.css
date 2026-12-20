@@ -30,7 +30,10 @@
 .scr .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;align-content:start;overflow:auto}
 .scr .grid .r{font-size:clamp(16px,1.6vw,22px);padding:10px 14px;animation:scrpop .5s backwards}
 .scr .grid .r b{background:#ffffff26}
-.scr .fs{position:absolute;right:12px;bottom:10px;background:#ffffff1a;color:#fff;border:0;border-radius:10px;padding:8px 12px;font:14px Prompt,sans-serif;opacity:.5;cursor:pointer}
+.scr .ctl{position:absolute;right:12px;bottom:10px;display:flex;gap:8px;opacity:.45;transition:opacity .2s}
+.scr .ctl:hover{opacity:1}
+.scr .ctl button{background:#ffffff1a;color:#fff;border:0;border-radius:10px;padding:8px 14px;min-height:40px;font:14px Prompt,sans-serif;cursor:pointer}
+.scr .ctl button:disabled{opacity:.4;cursor:default}
 .scr .off{position:absolute;left:12px;bottom:10px;font-size:14px;opacity:.6}
 @media(max-width:700px){.scr .stage{grid-template-columns:1fr;align-content:center;overflow:auto}.scr .board{display:none}}
 @media(prefers-reduced-motion:reduce){.scr .pop,.scr .grid .r{animation:none}}
