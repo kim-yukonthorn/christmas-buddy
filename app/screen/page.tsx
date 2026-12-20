@@ -4,10 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import "./screen.css";
 
 // Big screen for the Christmas event. No LINE login: open it on any device.
-// The admin moves the steps from /admin; this page follows within a couple of seconds.
+// Once the game is in the reveal phase, the screen can step itself (click, Space, arrows),
+// and the admin can also step from /admin; either way every open screen follows within seconds.
 
 type Row = { pos: number; rank: number; name: string; picture: string | null; score: number };
-type ScreenState = { step: number; lastStep: number; rows: Row[] };
+type ScreenState = { step: number; lastStep: number; canControl: boolean; rows: Row[] };
 
 const TOP = 5;
 const POLL_MS = 1500;
@@ -70,10 +71,14 @@ export default function Screen() {
   const confettiRef = useRef<() => void>(() => {});
   const lastStep = useRef<number | null>(null);
 
+  const refresh = useRef<() => void>(() => {});
+  const [busy, setBusy] = useState(false);
+
   // Poll the current step.
   useEffect(() => {
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
+    refresh.current = () => { clearTimeout(timer); tick(); };
     async function tick() {
       try {
         const res = await fetch("/api/screen", { cache: "no-store" });
@@ -134,6 +139,30 @@ export default function Screen() {
     lastStep.current = state.step;
   }, [state]);
 
+  async function go(delta: number) {
+    if (!state?.canControl || busy) return;
+    const to = Math.max(0, Math.min(state.lastStep, state.step + delta));
+    if (to === state.step) return;
+    setBusy(true);
+    try {
+      await fetch("/api/screen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ step: to }) });
+    } finally {
+      setBusy(false);
+      refresh.current();
+    }
+  }
+  const goRef = useRef(go);
+  goRef.current = go;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === " " || e.key === "ArrowRight" || e.key === "PageDown" || e.key === "Enter") { e.preventDefault(); goRef.current(1); }
+      if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); goRef.current(-1); }
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
+
   function fullscreen() {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else document.documentElement.requestFullscreen().catch(() => {});
@@ -143,6 +172,7 @@ export default function Screen() {
   const rows = state?.rows ?? [];
   const top = rows.filter((r) => r.pos <= TOP);
   const rest = rows.filter((r) => r.pos > TOP);
+  const control = !!state?.canControl;
   const current = step >= 1 && step <= TOP ? rows.find((r) => r.pos === TOP + 1 - step) : undefined;
   // How many places the top table has: fewer when there are fewer than 5 players.
   const slots = Math.min(TOP, Math.max(top.length, ...rows.map((r) => r.pos), current ? TOP : 0));
@@ -187,11 +217,16 @@ export default function Screen() {
   }
 
   return (
-    <div className="scr">
+    <div className="scr" onClick={(e) => { if (!(e.target as HTMLElement).closest("button")) go(1); }}
+      style={{ cursor: control && step < (state?.lastStep ?? 0) ? "pointer" : undefined }}>
       <canvas ref={canvas} />
       <main className="stage">{body}</main>
       {offline && <div className="off">กำลังเชื่อมต่อใหม่…</div>}
-      <button className="fs" onClick={fullscreen}>เต็มจอ</button>
+      <div className="ctl">
+        {control && <button onClick={() => go(-1)} disabled={busy || step <= 0}>ย้อน</button>}
+        {control && <button onClick={() => go(1)} disabled={busy || step >= (state?.lastStep ?? 0)}>ถัดไป</button>}
+        <button onClick={fullscreen}>เต็มจอ</button>
+      </div>
     </div>
   );
 }

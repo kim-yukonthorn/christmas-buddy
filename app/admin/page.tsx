@@ -340,9 +340,13 @@ function Reveal({ state, busy, act }: { state: State; busy: boolean; act: Act })
     <div className="card">
       <h3>ประกาศผลบนจอใหญ่</h3>
       <p className="meta">
-        เปิด <a href="/screen" target="_blank" rel="noreferrer">{screenUrl}</a> บนเครื่องที่ต่อจอ (ไม่ต้องล็อคอิน) แล้วกดปุ่มด้านล่างจากเครื่องนี้
-        จอจะเปลี่ยนตามภายใน 1 ถึง 2 วินาที ลิงก์นี้เห็นเฉพาะอันดับที่ประกาศไปแล้ว
+        เปิด <a href="/screen" target="_blank" rel="noreferrer">{screenUrl}</a> บนเครื่องที่ต่อจอ (ไม่ต้องล็อคอิน)
+        จอจะแสดงผลและกดเลื่อนที่จอเองได้ (คลิก, Space, ลูกศร) เฉพาะช่วง &quot;เฉลย&quot; และ &quot;กิจกรรมในงาน&quot;
+        ปุ่มด้านล่างใช้คุมจากเครื่องนี้ได้เหมือนกัน ลิงก์นี้เห็นเฉพาะอันดับที่ประกาศไปแล้ว
       </p>
+      {state.phase !== "reveal" && state.phase !== "event" && (
+        <p className="meta" style={{ color: "var(--red)" }}>ตอนนี้ยังไม่ถึงช่วงเฉลย จอใหญ่จะยังแสดงแค่หน้าเปิด</p>
+      )}
       <p style={{ fontSize: 18, fontWeight: 600, margin: "12px 0" }}>ตอนนี้: {revealLabel(step)}</p>
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
         <button className="secondary" disabled={busy || step <= 0} onClick={() => act({ action: "setRevealStep", step: step - 1 })}>ย้อน</button>
