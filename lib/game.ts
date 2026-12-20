@@ -244,3 +244,41 @@ export async function insertIntoRing(newId: string): Promise<void> {
   }
   throw new HttpError(409, "มีคนเข้าพร้อมกันหลายคน ลองใหม่อีกครั้ง");
 }
+
+/** Big-screen reveal: 0 = nothing shown, 1..5 = ranks 5 down to 1 revealed one by one, 6 = everyone. */
+export const REVEAL_TOP = 5;
+export const REVEAL_LAST_STEP = REVEAL_TOP + 1;
+
+export async function getRevealStep(): Promise<number> {
+  const row = must(await db().from("game_state").select("reveal_step").eq("id", 1).single()) as { reveal_step: number };
+  return row.reveal_step ?? 0;
+}
+
+export type RankedPlayer = { rank: number; name: string; picture: string | null; score: number };
+
+/**
+ * Players who joined through LINE, by score (ties share a rank: 1, 2, 2, 4),
+ * same score sorted by name so the order is stable between screens.
+ */
+export async function rankedPlayers(): Promise<RankedPlayer[]> {
+  const [players, subs] = await Promise.all([
+    db().from("players").select("id, name, line_picture_url").eq("active", true).not("line_user_id", "is", null)
+      .then(must) as Promise<{ id: string; name: string; line_picture_url: string | null }[]>,
+    db().from("submissions").select("player_id, points").eq("revoked", false)
+      .then(must) as Promise<{ player_id: string; points: number }[]>,
+  ]);
+  const score = new Map<string, number>();
+  for (const s of subs) score.set(s.player_id, (score.get(s.player_id) ?? 0) + s.points);
+  const rows = players
+    .map((p) => ({ name: p.name, picture: p.line_picture_url, score: score.get(p.id) ?? 0 }))
+    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, "th"));
+  return rows.map((r) => ({ ...r, rank: rows.findIndex((x) => x.score === r.score) + 1 }));
+}
+
+/** What the big screen may show at this step: only places already announced. Position = 1-based place in the order. */
+export function revealedAt(step: number, ranked: RankedPlayer[]) {
+  if (step <= 0) return [];
+  if (step >= REVEAL_LAST_STEP) return ranked.map((r, i) => ({ ...r, pos: i + 1 }));
+  const from = REVEAL_TOP + 1 - step; // step 1 -> position 5, step 5 -> position 1
+  return ranked.map((r, i) => ({ ...r, pos: i + 1 })).filter((r) => r.pos >= from && r.pos <= REVEAL_TOP);
+}

@@ -1,5 +1,5 @@
 import { db, must } from "@/lib/supabase";
-import { generateRing, getPhase, handle, HttpError, requireAdmin, ringIsValid } from "@/lib/game";
+import { generateRing, getPhase, handle, HttpError, requireAdmin, REVEAL_LAST_STEP, ringIsValid } from "@/lib/game";
 import { PHASES, type Phase } from "@/lib/types";
 
 type Body = Record<string, unknown> & { action: string };
@@ -78,6 +78,12 @@ export async function POST(req: Request) {
         must(await db().from("game_state").update({ phase: to, updated_at: new Date().toISOString() }).eq("id", 1));
         return { ok: true };
       }
+      case "setRevealStep": {
+        const step = Number(b.step);
+        if (!Number.isInteger(step) || step < 0 || step > REVEAL_LAST_STEP) throw new HttpError(400, "สเตปไม่ถูกต้อง");
+        must(await db().from("game_state").update({ reveal_step: step, updated_at: new Date().toISOString() }).eq("id", 1));
+        return { ok: true };
+      }
       case "revoke": {
         const revoked = !!b.revoked;
         must(await db().from("submissions")
@@ -113,7 +119,7 @@ export async function POST(req: Request) {
           must(await db().from("players")
             .update({ line_user_id: null, line_display_name: null, bound_at: null }).eq("is_admin", false));
         }
-        must(await db().from("game_state").update({ phase: "setup", updated_at: new Date().toISOString() }).eq("id", 1));
+        must(await db().from("game_state").update({ phase: "setup", reveal_step: 0, updated_at: new Date().toISOString() }).eq("id", 1));
         return { ok: true };
       }
       default:
