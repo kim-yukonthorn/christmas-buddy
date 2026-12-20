@@ -29,6 +29,9 @@ create table if not exists game_state (
 );
 insert into game_state (id) values (1) on conflict (id) do nothing;
 
+-- Added 20 Dec: big-screen results reveal. 0 = not started, 1..5 = rank 5..1 shown, 6 = everyone.
+alter table game_state add column if not exists reveal_step int not null default 0;
+
 -- One row per giver -> receiver link. Current ring = rows with ended_at is null.
 create table if not exists ring_links (
   id bigserial primary key,

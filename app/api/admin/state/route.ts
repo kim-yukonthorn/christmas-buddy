@@ -1,5 +1,5 @@
 import { db, must } from "@/lib/supabase";
-import { allPlayers, allSubmissions, getPhase, handle, requireAdmin, signedPhotoUrls } from "@/lib/game";
+import { allPlayers, allSubmissions, getPhase, getRevealStep, handle, requireAdmin, signedPhotoUrls } from "@/lib/game";
 import type { Mission } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -9,8 +9,9 @@ export async function GET(req: Request) {
   return handle(async () => {
     const admin = await requireAdmin();
     const showPairs = new URL(req.url).searchParams.get("pairs") === "1";
-    const [phase, players, subs, missions, links] = await Promise.all([
+    const [phase, revealStep, players, subs, missions, links] = await Promise.all([
       getPhase(),
+      getRevealStep(),
       allPlayers(),
       allSubmissions(),
       db().from("missions").select("*").order("sort").order("id").then(must) as Promise<Mission[]>,
@@ -45,6 +46,7 @@ export async function GET(req: Request) {
 
     return {
       phase,
+      revealStep,
       myId: admin.id,
       ringReady: links.length > 0,
       ring,

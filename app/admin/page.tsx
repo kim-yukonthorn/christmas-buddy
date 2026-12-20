@@ -18,11 +18,11 @@ type AdminSub = {
   revoked: boolean; createdAt: string; photoUrl: string | null;
 };
 type State = {
-  phase: Phase; myId: string; ringReady: boolean; ring: string[] | null;
+  phase: Phase; revealStep: number; myId: string; ringReady: boolean; ring: string[] | null;
   players: AdminPlayer[]; missions: AdminMission[]; submissions: AdminSub[];
 };
 
-const TABS = ["ภาพรวม", "ผู้เล่น", "ภารกิจที่ส่ง", "คลังภารกิจ", "คะแนน"] as const;
+const TABS = ["ภาพรวม", "ผู้เล่น", "ภารกิจที่ส่ง", "คลังภารกิจ", "คะแนน", "ประกาศผล"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function Admin() {
@@ -85,6 +85,7 @@ export default function Admin() {
       {tab === "ภารกิจที่ส่ง" && <Feed state={state} busy={busy} act={act} />}
       {tab === "คลังภารกิจ" && <Missions state={state} busy={busy} act={act} />}
       {tab === "คะแนน" && <Leaderboard state={state} />}
+      {tab === "ประกาศผล" && <Reveal state={state} busy={busy} act={act} />}
     </div>
   );
 }
@@ -314,6 +315,43 @@ function Leaderboard({ state }: { state: State }) {
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+const REVEAL_LAST = 6;
+function revealLabel(step: number) {
+  if (step <= 0) return "ยังไม่เริ่ม (จอแสดงหน้าเปิด)";
+  if (step <= 5) return `แสดงอันดับ ${6 - step} อยู่`;
+  return "แสดงทุกอันดับแล้ว";
+}
+function nextLabel(step: number) {
+  if (step <= 0) return "เริ่ม: ประกาศอันดับ 5";
+  if (step < 5) return `ถัดไป: อันดับ ${5 - step}`;
+  if (step === 5) return "ถัดไป: แสดงอันดับที่เหลือ";
+  return "จบแล้ว";
+}
+
+/** Remote for the big screen at /screen. The screen itself needs no login. */
+function Reveal({ state, busy, act }: { state: State; busy: boolean; act: Act }) {
+  const step = state.revealStep ?? 0;
+  const screenUrl = typeof window !== "undefined" ? `${window.location.origin}/screen` : "/screen";
+  return (
+    <div className="card">
+      <h3>ประกาศผลบนจอใหญ่</h3>
+      <p className="meta">
+        เปิด <a href="/screen" target="_blank" rel="noreferrer">{screenUrl}</a> บนเครื่องที่ต่อจอ (ไม่ต้องล็อคอิน) แล้วกดปุ่มด้านล่างจากเครื่องนี้
+        จอจะเปลี่ยนตามภายใน 1 ถึง 2 วินาที ลิงก์นี้เห็นเฉพาะอันดับที่ประกาศไปแล้ว
+      </p>
+      <p style={{ fontSize: 18, fontWeight: 600, margin: "12px 0" }}>ตอนนี้: {revealLabel(step)}</p>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <button className="secondary" disabled={busy || step <= 0} onClick={() => act({ action: "setRevealStep", step: step - 1 })}>ย้อน</button>
+        <button disabled={busy || step >= REVEAL_LAST} onClick={() => act({ action: "setRevealStep", step: step + 1 })}
+          style={{ fontSize: 18, padding: "12px 24px" }}>{nextLabel(step)}</button>
+        <div className="spacer" />
+        <button className="secondary small" disabled={busy || step === 0}
+          onClick={() => act({ action: "setRevealStep", step: 0 }, "กลับไปหน้าเปิด (ซ่อนผลทั้งหมด) ใช่ไหม?")}>เริ่มใหม่</button>
+      </div>
     </div>
   );
 }
